@@ -54,15 +54,20 @@ async def schedule_callback(call: CallbackQuery):
         ok, detail = await refresh_schedule()
         await call.message.answer(("✅ " if ok else "⚠️ ") + detail)
         return
-    day = date.today() + (timedelta(days=1) if action == "tomorrow" else timedelta())
+    today = date.today()
     if action == "week":
         parts = []
         for i in range(7):
-            parts.append(await format_schedule(date.today() + timedelta(days=i)))
+            parts.append(await format_schedule(today + timedelta(days=i)))
         text = "\n\n──────────\n\n".join(parts)
-    else:
+    elif action in {"today", "tomorrow"}:
+        day = today + (timedelta(days=1) if action == "tomorrow" else timedelta())
         text = await format_schedule(day)
-    await call.message.answer(text, parse_mode="Markdown")
+    else:
+        await call.answer("Неизвестная команда.", show_alert=True)
+        return
+    # Bot default parse mode is HTML; do not override it with Markdown.
+    await call.message.answer(text)
     await call.answer()
 
 @router.message(F.text == "📦 Посылки")
