@@ -4,18 +4,15 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.utils.markdown import hbold
 from app.db import db
 from app.keyboards import main_keyboard, schedule_keyboard, message_confirm_keyboard, privacy_keyboard
 from app.services.schedule import format_schedule, refresh_schedule
-from app.services.tracking import track_number
 
 router = Router()
 
 class Flow(StatesGroup):
     recipient = State()
     message_text = State()
-    tracking_number = State()
 
 async def save_user(user):
     await db().execute(
@@ -47,53 +44,25 @@ async def schedule_menu(message: Message):
     await message.answer("Расписание группы РКЛ-3:", reply_markup=schedule_keyboard())
 
 @router.callback_query(F.data.startswith("schedule:"))
-async def schedule_callback(call: CallbackQuery):
+async def schedule_callback(call: CallbackQuery, bot):
     action = call.data.split(":")[1]
     if action == "refresh":
         await call.answer("Проверяю сайт…", show_alert=False)
-        ok, detail = await refresh_schedule()
+        ok, detail = await refresh_schedule(bot)
         await call.message.answer(("✅ " if ok else "⚠️ ") + detail)
         return
-    day = date.today() + (timedelta(days=1) if action == "tomorrow" else timedelta())
+    today = date.today()
     if action == "week":
-        parts = []
-        for i in range(7):
-            parts.append(await format_schedule(date.today() + timedelta(days=i)))
+        parts = [await format_schedule(today + timedelta(days=i)) for i in range(7)]
         text = "\n\n──────────\n\n".join(parts)
-    else:
+    elif action in {"today", "tomorrow"}:
+        day = today + (timedelta(days=1) if action == "tomorrow" else timedelta())
         text = await format_schedule(day)
-    await call.message.answer(text, parse_mode="Markdown")
-    await call.answer()
-
-@router.message(F.text == "📦 Посылки")
-async def tracking_menu(message: Message, state: FSMContext):
-    await state.set_state(Flow.tracking_number)
-    await message.answer("Отправь трек-номер посылки. Я попробую определить перевозчика и получить текущий статус.")
-
-@router.message(Flow.tracking_number)
-async def tracking_lookup(message: Message, state: FSMContext):
-    number = (message.text or "").strip().replace(" ", "")
-    if len(number) < 5 or len(number) > 50:
-        await message.answer("Проверь трек-номер и отправь его ещё раз.")
+    else:
+        await call.answer("Неизвестная команда.", show_alert=True)
         return
-    await message.answer("Ищу отправление…")
-    try:
-        result = await track_number(number)
-        await db().execute(
-            "INSERT INTO tracks(user_id, number, last_status, last_location, updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) "
-            "ON CONFLICT(user_id, number) DO UPDATE SET last_status=excluded.last_status, last_location=excluded.last_location, updated_at=CURRENT_TIMESTAMP",
-            (message.from_user.id, number, result["status"], result["location"])
-        )
-        await db().commit()
-        await message.answer(
-            f"📦 {hbold(number)}\nПеревозчик: {result['carrier']}\n"
-            f"Статус: {result['status']}\nМестоположение: {result['location']}\n"
-            f"Следующий шаг: {result['next']}",
-            parse_mode="HTML", reply_markup=main_keyboard()
-        )
-    except Exception as exc:
-        await message.answer(f"Не получилось получить данные: {exc}", reply_markup=main_keyboard())
-    await state.clear()
+    await call.message.answer(text)
+    await call.answer()
 
 @router.message(F.text == "💬 Общение")
 async def messaging_menu(message: Message, state: FSMContext):

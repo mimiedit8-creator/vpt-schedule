@@ -3,7 +3,7 @@ from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMar
 def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="📅 Расписание"), KeyboardButton(text="📦 Посылки")],
+            [KeyboardButton(text="📅 Расписание")],
             [KeyboardButton(text="💬 Общение"), KeyboardButton(text="👤 Профиль")],
         ], resize_keyboard=True
     )
@@ -12,8 +12,6 @@ def schedule_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="Сегодня", callback_data="schedule:today"),
          InlineKeyboardButton(text="Завтра", callback_data="schedule:tomorrow")],
-        [InlineKeyboardButton(text="Неделя", callback_data="schedule:week"),
-         InlineKeyboardButton(text="🔄 Обновить", callback_data="schedule:refresh")],
     ])
 
 def message_confirm_keyboard():

@@ -21,12 +21,19 @@ async def main():
     dp.include_router(router)
 
     scheduler = AsyncIOScheduler()
-    scheduler.add_job(refresh_schedule, "interval", minutes=max(5, settings.schedule_refresh_minutes),
+    async def check_schedule_updates():
+        ok, detail = await refresh_schedule(bot)
+        if not ok:
+            log.warning("Schedule check: %s", detail)
+        else:
+            log.info("Schedule check: %s", detail)
+
+    scheduler.add_job(check_schedule_updates, "interval", minutes=max(5, settings.schedule_refresh_minutes),
                       id="schedule_refresh", max_instances=1, coalesce=True)
     scheduler.start()
 
     # Первый запуск не блокирует polling: обновление расписания идёт отдельной задачей.
-    asyncio.create_task(refresh_schedule())
+    asyncio.create_task(check_schedule_updates())
     try:
         await dp.start_polling(bot)
     finally:
