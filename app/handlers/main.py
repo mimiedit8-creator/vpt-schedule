@@ -27,7 +27,7 @@ async def start(message: Message, state: FSMContext):
     await state.clear()
     await save_user(message.from_user)
     await message.answer(
-        f"Привет, {message.from_user.first_name}! Это бот группы РКЛ-3 ВПТ.\\n"
+        f"Привет, {message.from_user.first_name}! Это бот группы РКЛ-3 ВПТ.\n"
         "Расписание читается из кэша, поэтому обычные запросы отвечают быстро.",
         reply_markup=main_keyboard()
     )
@@ -35,7 +35,7 @@ async def start(message: Message, state: FSMContext):
 @router.message(Command("help"))
 async def help_cmd(message: Message):
     await message.answer(
-        "Команды: /start — запуск, /help — помощь.\\n"
+        "Команды: /start — запуск, /help — помощь.\n"
         "Для общения оба пользователя должны хотя бы раз запустить бота."
     )
 
@@ -54,7 +54,7 @@ async def schedule_callback(call: CallbackQuery, bot):
     today = date.today()
     if action == "week":
         parts = [await format_schedule(today + timedelta(days=i)) for i in range(7)]
-        text = "\\n\\n──────────\\n\\n".join(parts)
+        text = "\n\n──────────\n\n".join(parts)
     elif action in {"today", "tomorrow"}:
         day = today + (timedelta(days=1) if action == "tomorrow" else timedelta())
         text = await format_schedule(day)
@@ -101,7 +101,7 @@ async def prepare_message(message: Message, state: FSMContext):
         await message.answer("Сообщение должно быть от 1 до 1500 символов.")
         return
     await state.update_data(message_text=text)
-    await message.answer("Предпросмотр:\\n\\n" + text + "\\n\\nОтправить?", reply_markup=message_confirm_keyboard())
+    await message.answer("Предпросмотр:\n\n" + text + "\n\nОтправить?", reply_markup=message_confirm_keyboard())
 
 @router.callback_query(F.data == "msg:confirm")
 async def confirm_message(call: CallbackQuery, state: FSMContext, bot):
@@ -119,7 +119,7 @@ async def confirm_message(call: CallbackQuery, state: FSMContext, bot):
         await call.message.answer("Сообщение не отправлено: получатель недоступен.")
     else:
         try:
-            await bot.send_message(recipient_id, f"💬 Сообщение от {call.from_user.first_name}:\\n\\n{text}")
+            await bot.send_message(recipient_id, f"💬 Сообщение от {call.from_user.first_name}:\n\n{text}")
             await call.message.answer("Сообщение отправлено.")
         except Exception:
             await call.message.answer("Не удалось доставить сообщение. Возможно, пользователь заблокировал бота.")
@@ -138,8 +138,8 @@ async def profile(message: Message):
     row = await cur.fetchone()
     enabled = bool(row["messaging_enabled"]) if row else True
     await message.answer(
-        f"Профиль: {message.from_user.first_name}\\n"
-        f"Telegram ID: {message.from_user.id}\\n"
+        f"Профиль: {message.from_user.first_name}\n"
+        f"Telegram ID: {message.from_user.id}\n"
         f"Входящие сообщения: {'включены' if enabled else 'выключены'}",
         reply_markup=privacy_keyboard(enabled)
     )
