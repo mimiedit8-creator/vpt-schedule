@@ -47,11 +47,11 @@ async def schedule_menu(message: Message):
     await message.answer("Расписание группы РКЛ-3:", reply_markup=schedule_keyboard())
 
 @router.callback_query(F.data.startswith("schedule:"))
-async def schedule_callback(call: CallbackQuery):
+async def schedule_callback(call: CallbackQuery, bot):
     action = call.data.split(":")[1]
     if action == "refresh":
         await call.answer("Проверяю сайт…", show_alert=False)
-        ok, detail = await refresh_schedule()
+        ok, detail = await refresh_schedule(bot)
         await call.message.answer(("✅ " if ok else "⚠️ ") + detail)
         return
     today = date.today()
