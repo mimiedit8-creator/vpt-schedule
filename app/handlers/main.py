@@ -4,18 +4,15 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.utils.markdown import hbold
 from app.db import db
 from app.keyboards import main_keyboard, schedule_keyboard, message_confirm_keyboard, privacy_keyboard
 from app.services.schedule import format_schedule, refresh_schedule
-from app.services.tracking import track_number
 
 router = Router()
 
 class Flow(StatesGroup):
     recipient = State()
     message_text = State()
-    tracking_number = State()
 
 async def save_user(user):
     await db().execute(
@@ -30,7 +27,7 @@ async def start(message: Message, state: FSMContext):
     await state.clear()
     await save_user(message.from_user)
     await message.answer(
-        f"Привет, {message.from_user.first_name}! Это бот группы РКЛ-3 ВПТ.\n"
+        f"Привет, {message.from_user.first_name}! Это бот группы РКЛ-3 ВПТ.\\n"
         "Расписание читается из кэша, поэтому обычные запросы отвечают быстро.",
         reply_markup=main_keyboard()
     )
@@ -38,7 +35,7 @@ async def start(message: Message, state: FSMContext):
 @router.message(Command("help"))
 async def help_cmd(message: Message):
     await message.answer(
-        "Команды: /start — запуск, /help — помощь.\n"
+        "Команды: /start — запуск, /help — помощь.\\n"
         "Для общения оба пользователя должны хотя бы раз запустить бота."
     )
 
@@ -56,49 +53,16 @@ async def schedule_callback(call: CallbackQuery, bot):
         return
     today = date.today()
     if action == "week":
-        parts = []
-        for i in range(7):
-            parts.append(await format_schedule(today + timedelta(days=i)))
-        text = "\n\n──────────\n\n".join(parts)
+        parts = [await format_schedule(today + timedelta(days=i)) for i in range(7)]
+        text = "\\n\\n──────────\\n\\n".join(parts)
     elif action in {"today", "tomorrow"}:
         day = today + (timedelta(days=1) if action == "tomorrow" else timedelta())
         text = await format_schedule(day)
     else:
         await call.answer("Неизвестная команда.", show_alert=True)
         return
-    # Bot default parse mode is HTML; do not override it with Markdown.
     await call.message.answer(text)
     await call.answer()
-
-@router.message(F.text == "📦 Посылки")
-async def tracking_menu(message: Message, state: FSMContext):
-    await state.set_state(Flow.tracking_number)
-    await message.answer("Отправь трек-номер посылки. Я попробую определить перевозчика и получить текущий статус.")
-
-@router.message(Flow.tracking_number)
-async def tracking_lookup(message: Message, state: FSMContext):
-    number = (message.text or "").strip().replace(" ", "")
-    if len(number) < 5 or len(number) > 50:
-        await message.answer("Проверь трек-номер и отправь его ещё раз.")
-        return
-    await message.answer("Ищу отправление…")
-    try:
-        result = await track_number(number)
-        await db().execute(
-            "INSERT INTO tracks(user_id, number, last_status, last_location, updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) "
-            "ON CONFLICT(user_id, number) DO UPDATE SET last_status=excluded.last_status, last_location=excluded.last_location, updated_at=CURRENT_TIMESTAMP",
-            (message.from_user.id, number, result["status"], result["location"])
-        )
-        await db().commit()
-        await message.answer(
-            f"📦 {hbold(number)}\nПеревозчик: {result['carrier']}\n"
-            f"Статус: {result['status']}\nМестоположение: {result['location']}\n"
-            f"Следующий шаг: {result['next']}",
-            parse_mode="HTML", reply_markup=main_keyboard()
-        )
-    except Exception as exc:
-        await message.answer(f"Не получилось получить данные: {exc}", reply_markup=main_keyboard())
-    await state.clear()
 
 @router.message(F.text == "💬 Общение")
 async def messaging_menu(message: Message, state: FSMContext):
@@ -137,7 +101,7 @@ async def prepare_message(message: Message, state: FSMContext):
         await message.answer("Сообщение должно быть от 1 до 1500 символов.")
         return
     await state.update_data(message_text=text)
-    await message.answer("Предпросмотр:\n\n" + text + "\n\nОтправить?", reply_markup=message_confirm_keyboard())
+    await message.answer("Предпросмотр:\\n\\n" + text + "\\n\\nОтправить?", reply_markup=message_confirm_keyboard())
 
 @router.callback_query(F.data == "msg:confirm")
 async def confirm_message(call: CallbackQuery, state: FSMContext, bot):
@@ -155,7 +119,7 @@ async def confirm_message(call: CallbackQuery, state: FSMContext, bot):
         await call.message.answer("Сообщение не отправлено: получатель недоступен.")
     else:
         try:
-            await bot.send_message(recipient_id, f"💬 Сообщение от {call.from_user.first_name}:\n\n{text}")
+            await bot.send_message(recipient_id, f"💬 Сообщение от {call.from_user.first_name}:\\n\\n{text}")
             await call.message.answer("Сообщение отправлено.")
         except Exception:
             await call.message.answer("Не удалось доставить сообщение. Возможно, пользователь заблокировал бота.")
@@ -174,8 +138,8 @@ async def profile(message: Message):
     row = await cur.fetchone()
     enabled = bool(row["messaging_enabled"]) if row else True
     await message.answer(
-        f"Профиль: {message.from_user.first_name}\n"
-        f"Telegram ID: {message.from_user.id}\n"
+        f"Профиль: {message.from_user.first_name}\\n"
+        f"Telegram ID: {message.from_user.id}\\n"
         f"Входящие сообщения: {'включены' if enabled else 'выключены'}",
         reply_markup=privacy_keyboard(enabled)
     )
