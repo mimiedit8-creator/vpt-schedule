@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import io
 import logging
 import re
@@ -193,9 +194,10 @@ async def _resolve_drive_folder(session: aiohttp.ClientSession, url: str) -> str
     return url
 
 
-async def _read_schedule(session: aiohttp.ClientSession, url: str, today: date) -> dict[date, list[str]]:
+async def _read_schedule(session: aiohttp.ClientSession, url: str, today: date) -> tuple[dict[date, list[str]], str]:
     url = await _resolve_drive_folder(session, url)
     data, content_type, path = await _download(session, url)
+    fingerprint = hashlib.sha256(data).hexdigest()
     suffix = PurePosixPath(path).suffix
     if "html" in content_type or suffix in ("", ".html", ".htm"):
         text = data.decode("utf-8", errors="replace")
@@ -208,22 +210,27 @@ async def _read_schedule(session: aiohttp.ClientSession, url: str, today: date) 
         rows = _csv_rows(data)
     else:
         raise RuntimeError(f"Формат расписания не поддерживается ({content_type or suffix or 'неизвестен'}).")
-    return _rows_to_days(rows, settings.schedule_group, today)
+    return _rows_to_days(rows, settings.schedule_group, today), fingerprint
 
 
-async def refresh_schedule() -> tuple[bool, str]:
+async def refresh_schedule(bot=None) -> tuple[bool, str]:
     try:
         today = date.today()
         async with aiohttp.ClientSession() as session:
             url = await discover_schedule_url(session)
             if not url:
                 return False, "На официальной странице ВПТ не найдена ссылка на расписание."
-            days = await _read_schedule(session, url, today)
+            days, fingerprint = await _read_schedule(session, url, today)
         if not days:
             return False, (
                 "Файл расписания получен, но не удалось надёжно связать строки РКЛ-3 "
                 "с конкретными днями. Старый кэш оставлен без изменений."
             )
+        # Compare the source file itself, not just the current weekday.
+        cur = await db().execute("SELECT value FROM schedule_state WHERE key='source_sha256'")
+        previous = await cur.fetchone()
+        changed = bool(previous and previous["value"] != fingerprint)
+
         # Replace only dates explicitly present in the source; never clone one day to another.
         for day, entries in days.items():
             body = "\n".join(entries)
@@ -232,8 +239,23 @@ async def refresh_schedule() -> tuple[bool, str]:
                 "ON CONFLICT(day) DO UPDATE SET body=excluded.body, updated_at=CURRENT_TIMESTAMP",
                 (day.isoformat(), body),
             )
+        await db().execute(
+            "INSERT INTO schedule_state(key, value, updated_at) VALUES('source_sha256', ?, CURRENT_TIMESTAMP) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP",
+            (fingerprint,),
+        )
         await db().commit()
-        return True, f"Обновлено дней: {len(days)}. Источник: {url}"
+
+        if changed and bot is not None:
+            cur = await db().execute("SELECT user_id FROM users")
+            users = await cur.fetchall()
+            notice = "🔔 Расписание ВПТ обновилось! Открой раздел «Расписание», чтобы увидеть актуальные пары РКЛ-3."
+            for user in users:
+                try:
+                    await bot.send_message(user["user_id"], notice)
+                except Exception:
+                    log.info("Could not notify user %s about schedule update", user["user_id"])
+        return True, f"Обновлено дней: {len(days)}. Изменений в файле: {'да' if changed else 'нет'}. Источник: {url}"
     except Exception as exc:
         log.exception("Schedule refresh failed")
         return False, f"Не удалось обновить расписание: {type(exc).__name__}: {exc}"
