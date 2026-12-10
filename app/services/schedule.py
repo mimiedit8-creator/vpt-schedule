@@ -155,7 +155,42 @@ async def discover_schedule_url(session: aiohttp.ClientSession) -> str | None:
     return None
 
 
+async def _resolve_drive_folder(session: aiohttp.ClientSession, url: str) -> str:
+    """Resolve a public Google Drive folder to one unambiguous schedule file."""
+    parsed = urlparse(url)
+    match = re.search(r"/folders/([A-Za-z0-9_-]+)", parsed.path)
+    if parsed.netloc.endswith("drive.google.com") and match:
+        folder_id = match.group(1)
+        embedded = f"https://drive.google.com/embeddedfolderview?id={folder_id}#list"
+        async with session.get(embedded, headers=HEADERS,
+                               timeout=aiohttp.ClientTimeout(total=25)) as response:
+            response.raise_for_status()
+            html = await response.text()
+        soup = BeautifulSoup(html, "html.parser")
+        entries = []
+        for entry in soup.select(".flip-entry[data-id]"):
+            title_node = entry.select_one(".flip-entry-title")
+            title = _clean(title_node.get_text(" ", strip=True) if title_node else "")
+            file_id = entry.get("data-id")
+            if file_id and title and not title.startswith("."):
+                entries.append((title, file_id))
+        group_entries = [item for item in entries if GROUP_RE.search(item[0])]
+        candidates = group_entries or [item for item in entries if not item[0].startswith("Папка:")]
+        if len(candidates) != 1:
+            names = ", ".join(name for name, _ in candidates[:8]) or "файлы не обнаружены"
+            raise RuntimeError(
+                "В папке Google Drive нет однозначного файла расписания для РКЛ-3. "
+                f"Найдено: {names}. Укажи прямую ссылку на нужный файл в SCHEDULE_URL."
+            )
+        title, file_id = candidates[0]
+        if "spreadsheet" in title.lower() or title.lower().endswith((".xlsx", ".xlsm")):
+            return f"https://docs.google.com/spreadsheets/d/{file_id}/export?format=xlsx"
+        return f"https://drive.google.com/uc?export=download&id={file_id}"
+    return url
+
+
 async def _read_schedule(session: aiohttp.ClientSession, url: str, today: date) -> dict[date, list[str]]:
+    url = await _resolve_drive_folder(session, url)
     data, content_type, path = await _download(session, url)
     suffix = PurePosixPath(path).suffix
     if "html" in content_type or suffix in ("", ".html", ".htm"):
