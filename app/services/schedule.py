@@ -161,7 +161,11 @@ async def _resolve_drive_folder(session: aiohttp.ClientSession, url: str) -> str
     match = re.search(r"/folders/([A-Za-z0-9_-]+)", parsed.path)
     if parsed.netloc.endswith("drive.google.com") and match:
         folder_id = match.group(1)
-        embedded = f"https://drive.google.com/embeddedfolderview?id={folder_id}#list"
+        resource_key = parse_qs(parsed.query).get("resourcekey", [""])[0]
+        embedded = f"https://drive.google.com/embeddedfolderview?id={folder_id}"
+        if resource_key:
+            embedded += f"&resourcekey={resource_key}"
+        embedded += "#list"
         async with session.get(embedded, headers=HEADERS,
                                timeout=aiohttp.ClientTimeout(total=25)) as response:
             response.raise_for_status()
