@@ -3,7 +3,7 @@ from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMar
 def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="📅 Расписание"), KeyboardButton(text="📦 Посылки")],
+            [KeyboardButton(text="📅 Расписание")],
             [KeyboardButton(text="💬 Общение"), KeyboardButton(text="👤 Профиль")],
         ], resize_keyboard=True
     )
